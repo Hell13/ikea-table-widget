@@ -1,4 +1,4 @@
-# Проект для XcodeGen: `brew install xcodegen && xcodegen` → DeskWidget.xcodeproj
+# XcodeGen project: `brew install xcodegen && xcodegen` → DeskWidget.xcodeproj
 name: DeskWidget
 options:
   bundleIdPrefix: com.deskwidget

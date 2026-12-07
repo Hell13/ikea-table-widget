@@ -1,5 +1,5 @@
 // SharedState.swift
-// Общие данные приложения-агента и виджета (App Group) и канал команд виджет → агент.
+// Data shared by the agent app and the widget (App Group), plus the widget → agent command channel.
 
 import Foundation
 #if canImport(WidgetKit)
@@ -8,24 +8,25 @@ import WidgetKit
 
 enum DeskCommand: String {
     case up, down, stop, preset
-    case config   // сменилось название стола в настройках виджета
+    case config     // the desk name changed in the widget settings
+    case settings   // another widget setting changed (e.g. "keep Mac awake"); no reconnect needed
 }
 
 enum SharedState {
-    /// ID группы берётся из Info.plist (там $(TeamIdentifierPrefix)desk-widget).
+    /// The group ID comes from Info.plist (where it is $(TeamIdentifierPrefix)desk-widget).
     static let appGroup: String =
         Bundle.main.object(forInfoDictionaryKey: "AppGroupID") as? String ?? "desk-widget"
     static var defaults: UserDefaults { UserDefaults(suiteName: appGroup) ?? .standard }
 
-    /// Darwin-уведомление разрешено в песочнице и доходит от виджета до агента.
+    /// Darwin notifications are allowed in the sandbox and reach the agent from the widget.
     static let commandNotification = "com.deskwidget.command" as CFString
 
-    // MARK: Состояние стола (пишет агент, читает виджет)
+    // MARK: Desk state (written by the agent, read by the widget)
 
     private static var lastPublished: (Double?, Bool, Bool)?
 
-    /// force — записать и перезагрузить виджет, даже если ничего не изменилось
-    /// (старт и выход агента).
+    /// force: write and reload the widget even if nothing changed
+    /// (agent start and exit).
     static func publish(heightCm: Double?, connected: Bool, moving: Bool, force: Bool = false) {
         let rounded = heightCm.map { ($0 * 2).rounded() / 2 }
         if !force, let l = lastPublished, l.0 == rounded, l.1 == connected, l.2 == moving { return }
@@ -43,17 +44,17 @@ enum SharedState {
     static var connected: Bool { defaults.bool(forKey: "connected") }
     static var moving: Bool { defaults.bool(forKey: "moving") }
 
-    // MARK: Пульс агента и пояснение к статусу
+    // MARK: Agent heartbeat and status detail
 
-    /// Агент пишет метку времени раз в минуту (без перезагрузки виджета).
+    /// The agent writes a timestamp once a minute (without reloading the widget).
     static func heartbeat() { defaults.set(Date().timeIntervalSince1970, forKey: "heartbeat") }
-    /// Пульс старше 3 минут — считаем, что агент не запущен.
+    /// A heartbeat older than 3 minutes means the agent is not running.
     static var agentAlive: Bool {
         let t = defaults.double(forKey: "heartbeat")
         return t > 0 && Date().timeIntervalSince1970 - t < 180
     }
 
-    /// Короткое пояснение, почему нет связи («Bluetooth выключен», «Ищу стол…»).
+    /// Short explanation of why there is no connection ("Bluetooth is off", "Looking for desk…").
     static var detail: String? { defaults.string(forKey: "detail") }
     static func setDetail(_ text: String?) {
         let d = defaults
@@ -64,7 +65,7 @@ enum SharedState {
         #endif
     }
 
-    // MARK: Команды (пишет виджет, читает агент)
+    // MARK: Commands (written by the widget, read by the agent)
 
     static func send(_ cmd: DeskCommand, valueCm: Double = 0) {
         let d = defaults
@@ -83,18 +84,25 @@ enum SharedState {
         return (cmd, d.double(forKey: "cmdValue"))
     }
 
-    // MARK: Настройки
+    // MARK: Settings
 
-    /// Название своего стола, как его показывает приложение IKEA («Desk 1234»).
-    /// Задаётся в настройках виджета; агент подключается только к нему.
+    /// Your desk's name as the IKEA app shows it ("Desk 1234").
+    /// Set in the widget settings; the agent connects only to this desk.
     static var deskName: String {
         get { defaults.string(forKey: "deskName") ?? "" }
         set { defaults.set(newValue, forKey: "deskName") }
     }
 
-    /// Шаг кнопок ▲/▼ в виджете.
+    /// Step of the ▲/▼ buttons in the widget.
     static var stepCm: Double {
         get { (defaults.object(forKey: "stepCm") as? Double) ?? 5 }
         set { defaults.set(newValue, forKey: "stepCm") }
+    }
+
+    /// Keep the Mac from idle-sleeping while it is connected to the desk
+    /// (connected = at the office). On by default; toggled in the widget settings.
+    static var keepAwakeWhenConnected: Bool {
+        get { (defaults.object(forKey: "keepAwakeWhenConnected") as? Bool) ?? true }
+        set { defaults.set(newValue, forKey: "keepAwakeWhenConnected") }
     }
 }

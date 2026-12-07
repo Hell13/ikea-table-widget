@@ -11,7 +11,7 @@
 	<key>CFBundleVersion</key><string>1</string>
 	<key>LSMinimumSystemVersion</key><string>$(MACOSX_DEPLOYMENT_TARGET)</string>
 	<key>LSUIElement</key><true/>
-	<key>NSBluetoothAlwaysUsageDescription</key><string>Нужно для управления высотой стола.</string>
+	<key>NSBluetoothAlwaysUsageDescription</key><string>Needed to control the desk height.</string>
 	<key>AppGroupID</key><string>$(TeamIdentifierPrefix)desk-widget</string>
 </dict>
 </plist>

@@ -1,6 +1,6 @@
-// blescan.swift — диагностика: какие столы Linak видны по Bluetooth.
-// Сборка: swiftc -O Tools/blescan.swift -o Tools/blescan && Tools/blescan [секунды]
-// Только сканирует и печатает, ни к чему не подключается.
+// blescan.swift — diagnostics: which Linak desks are visible over Bluetooth.
+// Build: swiftc -O Tools/blescan.swift -o Tools/blescan && Tools/blescan [seconds]
+// Only scans and prints; never connects to anything.
 
 import Foundation
 import CoreBluetooth
@@ -36,7 +36,7 @@ final class Scanner: NSObject, CBCentralManagerDelegate {
     }
 
     func report() {
-        print("\nНайдено столов: \(seen.count) (ближе к 0 dBm — ближе к Mac)")
+        print("\nDesks found: \(seen.count) (closer to 0 dBm = closer to the Mac)")
         let rows = seen.map { (id, e) -> (String, Int, Int, Bool, Bool, UUID) in
             let avg = e.rssi.isEmpty ? -999 : e.rssi.reduce(0, +) / e.rssi.count
             return (e.name, avg, e.rssi.max() ?? -999, e.linak, e.connectable, id)
