@@ -1,6 +1,6 @@
 // DeskController.swift
-// BLE-управление столом с пультом Linak DPG1C (DPG1002, как в IKEA IDÅSEN).
-// Протокол: https://github.com/rhyst/linak-controller (открытая реализация на Python).
+// BLE control of a desk with a Linak DPG1C control panel (DPG1002, as in IKEA IDÅSEN).
+// Protocol: https://github.com/rhyst/linak-controller (open-source Python implementation).
 
 import Foundation
 import CoreBluetooth
@@ -36,35 +36,35 @@ final class DeskController: NSObject, ObservableObject {
             SharedState.setDetail(detailText)
         }
     }
-    @Published private(set) var heightCm: Double?       // текущая высота столешницы
+    @Published private(set) var heightCm: Double?       // current desktop height
     @Published private(set) var isMoving = false
 
-    /// Высота стола в самом нижнем положении (у IDÅSEN 62 см). Калибруется в настройках.
+    /// Desk height at its lowest position (62 cm on IDÅSEN).
     var baseHeightCm: Double = 62.0
     var minHeightCm: Double { baseHeightCm }
     var maxHeightCm: Double = 127.0
 
-    /// Пояснение для виджета, когда связи нет.
+    /// Explanation shown in the widget when there is no connection.
     private var detailText: String? {
-        let name = "«\(deskName)»"
+        let name = "\"\(deskName)\""
         switch state {
         case .connected:    return nil
         case .notConfigured:
             let near = nearestDesks.prefix(3).joined(separator: ", ")
-            return "Укажите свой стол: правый клик по виджету → «Изменить виджет»"
-                + (near.isEmpty ? "" : ". Ближе всего: \(near)")
-        case .connecting:   return "Подключаюсь к \(name)…"
+            return "Set your desk: right-click the widget → Edit Widget"
+                + (near.isEmpty ? "" : ". Nearest: \(near)")
+        case .connecting:   return "Connecting to \(name)…"
         case .searching:
             if timeouts > 0 {
-                return "Стол \(name) не отвечает. Закройте IKEA на телефоне, зажмите кнопку Bluetooth на пульте"
+                return "Desk \(name) is not responding. Close the IKEA app on your phone and hold the Bluetooth button on the desk panel"
             }
-            return deskSeen ? "Ищу стол \(name)…" : "Стол \(name) не найден рядом. Проверьте название"
-        case .disconnected: return "Связь с \(name) потеряна. Закройте приложение IKEA на телефоне"
+            return deskSeen ? "Looking for desk \(name)…" : "Desk \(name) not found nearby. Check the name"
+        case .disconnected: return "Lost connection to \(name). Close the IKEA app on your phone"
         case .bluetoothOff:
             switch central?.state {
-            case .unauthorized: return "Нет доступа к Bluetooth: Настройки → Конфиденциальность → Bluetooth"
-            case .poweredOff:   return "Bluetooth на Mac выключен"
-            default:            return "Bluetooth недоступен"
+            case .unauthorized: return "No Bluetooth access: System Settings → Privacy & Security → Bluetooth"
+            case .poweredOff:   return "Bluetooth is off on this Mac"
+            default:            return "Bluetooth is unavailable"
             }
         }
     }
@@ -79,12 +79,12 @@ final class DeskController: NSObject, ObservableObject {
     private let savedDeskKey = "deskPeripheralUUID"
     private let savedDeskNameKey = "deskPeripheralName"
 
-    /// В офисе может быть много столов IKEA («Desk 1234»). Подключаемся только к столу
-    /// с названием, которое пользователь указал в настройках виджета — чужие не трогаем.
+    /// The office may have many IKEA desks ("Desk 1234"). We connect only to the desk
+    /// whose name the user set in the widget settings and never touch anyone else's.
     private var deskName: String { SharedState.deskName }
     private var deskSeen = false
     private var timeouts = 0
-    /// Столы рядом: имя → последний RSSI. Для подсказки, если стол ещё не выбран.
+    /// Nearby desks: name → last RSSI. Used for a hint when no desk is chosen yet.
     private var nearby: [String: Int] = [:]
     private var advSignatures: [String: String] = [:]
     private var nearestDesks: [String] { nearby.sorted { $0.value > $1.value }.map(\.key) }
@@ -94,7 +94,7 @@ final class DeskController: NSObject, ObservableObject {
         central = CBCentralManager(delegate: self, queue: .main)
     }
 
-    // MARK: Команды
+    // MARK: Commands
 
     func startMovingUp()   { cancelTarget(); repeatCommand(Cmd.up) }
     func startMovingDown() { cancelTarget(); repeatCommand(Cmd.down) }
@@ -109,10 +109,10 @@ final class DeskController: NSObject, ObservableObject {
         if wasMoving { SharedState.publish(heightCm: heightCm, connected: state == .connected, moving: false) }
     }
 
-    /// Поехать на заданную высоту (см). Пульт требует повторять цель ~каждые 200 мс.
+    /// Move to the given height (cm). The controller needs the target repeated every ~200 ms.
     func move(toCm cm: Double) {
         let clamped = min(max(cm, minHeightCm), maxHeightCm)
-        let raw = UInt16(((clamped - baseHeightCm) * 100).rounded())   // 0.1 мм
+        let raw = UInt16(((clamped - baseHeightCm) * 100).rounded())   // 0.1 mm
         targetRaw = raw
         armSafetyStop()
         SharedState.publish(heightCm: heightCm, connected: state == .connected, moving: true)
@@ -130,7 +130,7 @@ final class DeskController: NSObject, ObservableObject {
         move(toCm: h + delta)
     }
 
-    /// Защита: если цель так и не достигнута (упор, препятствие), остановиться через 30 с.
+    /// Safety: if the target is never reached (end stop, obstacle), stop after 30 s.
     private var safetyStop: DispatchWorkItem?
     private func armSafetyStop() {
         safetyStop?.cancel()
@@ -139,13 +139,13 @@ final class DeskController: NSObject, ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + 30, execute: w)
     }
 
-    // MARK: Внутреннее
+    // MARK: Internals
 
     private func repeatCommand(_ cmd: Data) {
         isMoving = true
         write(cmd, to: controlC)
         moveTimer?.invalidate()
-        // Пульт останавливается, если команду не повторять.
+        // The controller stops unless the command is repeated.
         moveTimer = Timer.scheduledTimer(withTimeInterval: 0.3, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.write(cmd, to: self?.controlC) }
         }
@@ -158,8 +158,8 @@ final class DeskController: NSObject, ObservableObject {
         if targetC != nil {
             write(Data([UInt8(raw & 0xFF), UInt8(raw >> 8)]), to: targetC)
         } else if let h = heightCm {
-            // Старые прошивки без «ехать на высоту»: жмём вверх/вниз, пока не доедем.
-            if (h < targetCm) != (lastDirectionUp ?? (h < targetCm)) { stop(); return } // проскочили
+            // Old firmware without "move to height": press up/down until we get there.
+            if (h < targetCm) != (lastDirectionUp ?? (h < targetCm)) { stop(); return } // overshot
             lastDirectionUp = h < targetCm
             write(h < targetCm ? Cmd.up : Cmd.down, to: controlC)
         }
@@ -180,7 +180,7 @@ final class DeskController: NSObject, ObservableObject {
         heightCm = baseHeightCm + Double(raw) / 100
         log.info("height raw=\(raw, privacy: .public) cm=\(self.heightCm ?? 0, privacy: .public) speed=\(speed, privacy: .public)")
         if speed == 0, targetRaw == nil, moveTimer == nil { isMoving = false }
-        // Виджет обновляем только в покое: у WidgetKit ограничен бюджет обновлений.
+        // Update the widget only when at rest: WidgetKit has a limited reload budget.
         if speed == 0 { SharedState.publish(heightCm: heightCm, connected: state == .connected, moving: isMoving) }
     }
 
@@ -197,8 +197,8 @@ final class DeskController: NSObject, ObservableObject {
         scan()
     }
 
-    /// Сканируем всё подряд: пульт Linak не всегда кладёт сервис 99FA0001 в рекламу.
-    /// Отбираем по имени в didDiscover.
+    /// Scan everything: the Linak controller does not always advertise service 99FA0001.
+    /// We filter by name in didDiscover.
     private func scan() {
         guard central.state == .poweredOn else { return }
         deskSeen = false
@@ -207,7 +207,7 @@ final class DeskController: NSObject, ObservableObject {
         central.scanForPeripherals(withServices: nil, options: [CBCentralManagerScanOptionAllowDuplicatesKey: true])
     }
 
-    /// Пользователь сменил название стола в настройках виджета.
+    /// The user changed the desk name in the widget settings.
     func reconfigure() {
         log.info("reconfigure: desk=\(self.deskName, privacy: .public)")
         central.stopScan()
@@ -239,7 +239,7 @@ final class DeskController: NSObject, ObservableObject {
         desk = p; p.delegate = self
         state = .connecting
         central.connect(p)
-        // CoreBluetooth не таймаутит connect сам: обычно это значит, что стол занят телефоном.
+        // CoreBluetooth never times out connect by itself; a hang usually means the phone holds the desk.
         connectTimeout?.cancel()
         let w = DispatchWorkItem { [weak self] in
             guard let self, self.state == .connecting, self.desk === p else { return }
@@ -267,7 +267,7 @@ extension DeskController: CBCentralManagerDelegate {
             log.info("central state=\(c.state.rawValue, privacy: .public) auth=\(CBManager.authorization.rawValue, privacy: .public)")
             if c.state == .poweredOn { connectKnownOrScan() } else {
                 state = .bluetoothOff
-                SharedState.setDetail(detailText)   // текст зависит от c.state, а state мог не измениться
+                SharedState.setDetail(detailText)   // the text depends on c.state, while state may not have changed
                 SharedState.publish(heightCm: heightCm, connected: false, moving: false)
             }
         }
@@ -284,7 +284,7 @@ extension DeskController: CBCentralManagerDelegate {
             .map(\.uuidString).joined(separator: ",")
         let sig = "mfg=\(mfg) conn=\(conn) svc=[\(svcs)]"
         Task { @MainActor in
-            // Диагностика: стол в режиме сопряжения может менять рекламу — логируем изменения.
+            // Diagnostics: a desk in pairing mode may change its advertisement, so log changes.
             if advSignatures[name] != sig {
                 log.info("adv \(name, privacy: .public) rssi=\(r, privacy: .public) \(sig, privacy: .public)")
                 advSignatures[name] = sig
@@ -315,12 +315,12 @@ extension DeskController: CBCentralManagerDelegate {
     }
     nonisolated func centralManager(_ c: CBCentralManager, didDisconnectPeripheral p: CBPeripheral, error: Error?) {
         Task { @MainActor [weak self] in
-            guard let self, p === desk else { return }   // отменённые/чужие подключения игнорируем
+            guard let self, p === desk else { return }   // ignore cancelled and foreign connections
             log.error("disconnected: \(error?.localizedDescription ?? "no error", privacy: .public)")
             controlC = nil; heightC = nil; targetC = nil
             state = .disconnected
             SharedState.publish(heightCm: heightCm, connected: false, moving: false)
-            // Автопереподключение (например, когда телефон отпустил стол).
+            // Auto-reconnect (e.g. once the phone releases the desk).
             DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in self?.connectKnownOrScan() }
         }
     }

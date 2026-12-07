@@ -1,5 +1,5 @@
 // DeskWidget.swift
-// Виджет «Стол» для рабочего стола и Центра уведомлений macOS.
+// "IKEA table widget" for the macOS desktop and Notification Center.
 
 import WidgetKit
 import SwiftUI
@@ -18,27 +18,32 @@ struct DeskEntry: TimelineEntry {
 struct Provider: AppIntentTimelineProvider {
     func placeholder(in context: Context) -> DeskEntry {
         DeskEntry(date: .now, heightCm: 108, connected: true, moving: false, agentAlive: true,
-                  detail: nil, presets: [("Сидя", 72.5), ("Стоя", 112)])
+                  detail: nil, presets: [("Standing", 112), ("Sitting", 72.5)])
     }
     func snapshot(for c: DeskWidgetConfig, in context: Context) async -> DeskEntry {
         entry(c, applySettings: !context.isPreview)
     }
     func timeline(for c: DeskWidgetConfig, in context: Context) async -> Timeline<DeskEntry> {
-        // Агент сам перезагружает виджет при изменениях. Плюс раз в 10 минут перечитываем
-        // состояние сами — так заметим, что агент умер и пульс устарел.
+        // The agent reloads the widget itself on changes. We also re-read the state every
+        // 10 minutes ourselves, to notice that the agent died and its heartbeat went stale.
         Timeline(entries: [entry(c, applySettings: !context.isPreview)], policy: .after(.now.addingTimeInterval(10 * 60)))
     }
-    /// applySettings: false для превью в галерее — там настройки по умолчанию,
-    /// и они не должны затирать выбранный стол.
+    /// applySettings: false for the gallery preview: it uses default settings,
+    /// which must not overwrite the chosen desk.
     private func entry(_ c: DeskWidgetConfig, applySettings: Bool = true) -> DeskEntry {
         let name = c.deskName.trimmingCharacters(in: .whitespacesAndNewlines)
         if applySettings { SharedState.stepCm = c.stepCm }
         if applySettings, !name.isEmpty, name != SharedState.deskName {
             SharedState.deskName = name
-            SharedState.send(.config)          // агент переподключится к новому столу
+            SharedState.send(.config)          // the agent reconnects to the new desk
         }
-        var p: [(String, Double)] = [("Сидя", c.sitCm), ("Стоя", c.standCm)]
-        if c.thirdCm > 0 { p.append(("Поз. 3", c.thirdCm)) }
+        if applySettings, c.keepAwake != SharedState.keepAwakeWhenConnected {
+            SharedState.keepAwakeWhenConnected = c.keepAwake
+            SharedState.send(.settings)        // the agent takes or releases its sleep assertion
+        }
+        // Standing on top, sitting below.
+        var p: [(String, Double)] = [("Standing", c.standCm), ("Sitting", c.sitCm)]
+        if c.thirdCm > 0 { p.append(("Position 3", c.thirdCm)) }
         let alive = SharedState.agentAlive
         return DeskEntry(date: .now, heightCm: SharedState.heightCm,
                          connected: alive && SharedState.connected,
@@ -54,22 +59,22 @@ struct DeskWidgetView: View {
     private var fullColor: Bool { renderingMode == .fullColor }
     private var offline: Bool { !e.connected }
 
-    /// Поднят/опущен — относительно середины между «сидя» и «стоя».
+    /// Raised/lowered: relative to the midpoint between the standing and sitting presets.
     var statusText: String {
-        if e.moving { return "Едет…" }
+        if e.moving { return "Moving…" }
         guard let h = e.heightCm, e.presets.count >= 2 else { return "—" }
-        return h >= (e.presets[0].cm + e.presets[1].cm) / 2 ? "Поднят" : "Опущен"
+        return h >= (e.presets[0].cm + e.presets[1].cm) / 2 ? "Raised" : "Lowered"
     }
 
     var hintText: String {
-        e.agentAlive ? (e.detail ?? "Закройте приложение IKEA на телефоне")
-                     : "Приложение IKEA table widget не запущено"
+        e.agentAlive ? (e.detail ?? "Close the IKEA app on your phone")
+                     : "The IKEA table widget app is not running"
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            // В маленьком виджете плашка — во всю ширину сверху. В среднем места по высоте
-            // на плашку + 3 ряда кнопок нет, поэтому она занимает левую колонку вместо высоты.
+            // In the small widget the banner spans the full width at the top. The medium widget has no
+            // vertical room for a banner plus 3 rows of buttons, so it takes the left column instead of the height.
             if offline && family == .systemSmall { banner }
             HStack(spacing: 12) {
                 if offline && family != .systemSmall {
@@ -85,7 +90,7 @@ struct DeskWidgetView: View {
                     Text(offline ? "—" : e.heightCm.map { String(format: "%.1f", $0) } ?? "—")
                         .font(.system(size: offline ? 26 : 34, weight: .semibold, design: .rounded))
                         .foregroundColor(.primary)
-                        + Text(" см").font(.callout.weight(.medium)).foregroundColor(Color.primary.opacity(0.75))
+                        + Text(" cm").font(.callout.weight(.medium)).foregroundColor(Color.primary.opacity(0.75))
                     if !offline {
                         Text(statusText).font(.caption.weight(.semibold))
                             .foregroundStyle(Color.primary)
@@ -115,15 +120,15 @@ struct DeskWidgetView: View {
         .containerBackground(for: .widget) { Color(nsColor: .windowBackgroundColor) }
     }
 
-    /// Ошибка связи — вариант B из мокапа: крупный красный блок вместо высоты.
-    /// В обесцвеченном режиме рабочего стола красный пропадает, поэтому там
-    /// остаются крупная иконка, жирный текст и толстая рамка.
+    /// Connection error, variant B from the mockup: a large red block instead of the height.
+    /// In the desaturated desktop mode the red disappears, so there we keep
+    /// a large icon, bold text and a thick border.
     var banner: some View {
         let small = family == .systemSmall
         return VStack(alignment: .leading, spacing: small ? 2 : 6) {
             Image(systemName: "exclamationmark.triangle.fill")
                 .font(.system(size: small ? 16 : 26, weight: .bold))
-            Text(small ? "Нет связи" : "Нет связи\nсо столом")
+            Text(small ? "No connection" : "No connection\nto desk")
                 .font(.system(size: small ? 14 : 17, weight: .heavy))
                 .lineLimit(2)
                 .fixedSize(horizontal: false, vertical: true)
@@ -158,18 +163,13 @@ struct DeskWidgetView: View {
         }
     }
 
-    /// 72 → «72», 72.5 → «72.5».
-    func cmLabel(_ cm: Double) -> String {
-        cm.rounded() == cm ? String(Int(cm)) : String(format: "%.1f", cm)
-    }
-
     func isAt(_ cm: Double) -> Bool { e.heightCm.map { abs($0 - cm) < 1 } ?? false }
 }
 
-/// Контрастные кнопки: сплошная заливка и основной цвет текста, без системного
-/// «приглушения» от .bordered/.disabled. Кнопки всегда активны: без связи агент просто
-/// игнорирует команду. В обесцвеченном режиме рабочего стола (accented/vibrant) цвета
-/// заливки теряются, поэтому там — только .primary текст на полупрозрачной подложке.
+/// High-contrast buttons: solid fill and primary text color, without the system
+/// dimming of .bordered/.disabled. Buttons are always enabled: without a connection the agent
+/// simply ignores the command. In the desaturated desktop mode (accented/vibrant) fill colors
+/// are lost, so there we use only .primary text on a translucent background.
 struct DeskButtonStyle: ButtonStyle {
     var highlighted = false
     var destructive = false
@@ -195,7 +195,12 @@ struct DeskWidget: Widget {
             DeskWidgetView(e: $0)
         }
         .configurationDisplayName("IKEA table widget")
-        .description("Высота стола, кнопки вверх/вниз и сохранённые позиции.")
+        .description("Desk height, up/down buttons and saved positions.")
         .supportedFamilies([.systemSmall, .systemMedium])
     }
+}
+
+/// "72.5" for fractional heights, "112" for whole ones.
+func cmLabel(_ cm: Double) -> String {
+    cm.rounded() == cm ? String(Int(cm)) : String(format: "%.1f", cm)
 }
